@@ -1,6 +1,6 @@
 {
   "name": "dco-commit-action",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "GitHub Action to commit with GPG Verified and DCO Signed-off-by",
   "main": "dist/index.js",
   "scripts": {
