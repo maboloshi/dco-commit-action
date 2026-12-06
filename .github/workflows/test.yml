@@ -1,20 +1,101 @@
 name: Test DCO Commit
+
 on:
   push:
-    branches: [ main ]
-  pull_request:
-    branches: [ main ]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dco-self-test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
+    # GITHUB_TOKEN commits never re-trigger workflows, but a PAT/App token would:
+    # skip runs started by the commit this workflow itself produces.
+    if: github.actor != 'github-actions[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Test commit
+
+      # The action commits into a throwaway branch so master history stays clean
+      # and the commit can never start another run.
+      - name: Create scratch branch
+        id: scratch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          branch="ci-dco-self-test-${GITHUB_RUN_ID}"
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/${GITHUB_REF_NAME}" --jq .object.sha)
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/heads/${branch}" \
+            -f sha="${sha}" > /dev/null
+          echo "branch=${branch}" >> "$GITHUB_OUTPUT"
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+
+      # The action uploads file contents from disk, so the payload must change
+      # every run: an unchanged file is rejected by createCommitOnBranch.
+      - name: Write test payload
+        run: printf 'self-test %s %s\n' "${GITHUB_RUN_ID}" "$(date -u +%FT%TZ)" > self-test.txt
+
+      - name: Commit through the action
+        id: commit
         uses: ./
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          parent-sha: ${{ github.sha }}
-          files: "README.md"
+          branch: ${{ steps.scratch.outputs.branch }}
+          parent-sha: ${{ steps.scratch.outputs.sha }}
+          files: "self-test.txt"
           headline: "test: automated commit from CI"
-          body: "This is a test commit using the DCO Action"
+          body: "This commit is created by the DCO Commit Action self-test."
+
+      - name: Verify commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ steps.commit.outputs.commit-sha }}
+          URL: ${{ steps.commit.outputs.commit-url }}
+          BASE_SHA: ${{ steps.scratch.outputs.sha }}
+          BRANCH: ${{ steps.scratch.outputs.branch }}
+        run: |
+          set -euo pipefail
+
+          test -n "${SHA}" || { echo "::error::commit-sha output is empty"; exit 1; }
+          test -n "${URL}" || { echo "::error::commit-url output is empty"; exit 1; }
+
+          commit=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}")
+          msg=$(jq -r '.commit.message' <<< "$commit")
+          echo "$msg"
+
+          # DCO trailer
+          grep -qE '^Signed-off-by: .+ <[^>]+>$' <<< "$msg" \
+            || { echo "::error::missing Signed-off-by trailer"; exit 1; }
+
+          # GPG signature by GitHub's web flow
+          test "$(jq -r '.commit.verification.verified' <<< "$commit")" = "true" \
+            || { echo "::error::commit is not GPG verified"; exit 1; }
+
+          # parent-sha must be honoured
+          test "$(jq -r '.parents[0].sha' <<< "$commit")" = "${BASE_SHA}" \
+            || { echo "::error::commit parent does not match parent-sha input"; exit 1; }
+
+          # the file must reach the scratch branch, not master
+          gh api "repos/${GITHUB_REPOSITORY}/contents/self-test.txt?ref=${BRANCH}" --jq .path \
+            || { echo "::error::self-test.txt missing on ${BRANCH}"; exit 1; }
+
+          echo "✅ DCO trailer, GPG verification, parent sha and file content all OK"
+
+      - name: Delete scratch branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.scratch.outputs.branch }}
+        run: |
+          if [ -n "${BRANCH:-}" ]; then
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${BRANCH}" \
+              || echo "::warning::could not delete ${BRANCH}"
+          fi
