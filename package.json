@@ -27,5 +27,9 @@
   },
   "devDependencies": {
     "@vercel/ncc": "^0.38.1"
+  },
+  "overrides": {
+    "undici": "^6.29.2",
+    "@fastify/busboy": "^3.2.1"
   }
 }
