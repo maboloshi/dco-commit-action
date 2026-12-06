@@ -24,10 +24,10 @@ inputs:
     description: 'Expected parent commit SHA (HEAD of the branch)'
     required: true
   files:
-    description: 'Added or modified file paths, comma or space separated'
+    description: 'Added or modified file paths, comma separated'
     required: false
   deleted:
-    description: 'Deleted file paths, comma or space separated'
+    description: 'Deleted file paths, comma separated'
     required: false
   headline:
     description: 'Commit message headline'

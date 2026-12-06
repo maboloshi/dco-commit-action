@@ -43,8 +43,8 @@
 | `repository` | 仓库全名，格式 `owner/repo` | 否 | `${{ github.repository }}` |
 | `branch` | 目标分支名称 | 否 | `${{ github.ref_name }}` |
 | `parent-sha` | 父提交 SHA（分支的最新提交） | 否 | `${{ github.sha }}` |
-| `files` | 新增或修改的文件路径（逗号或空格分隔） | 否 | - |
-| `deleted` | 删除的文件路径（逗号或空格分隔） | 否 | - |
+| `files` | 新增或修改的文件路径（逗号分隔） | 否 | - |
+| `deleted` | 删除的文件路径（逗号分隔） | 否 | - |
 | `headline` | 提交消息标题（首行） | **是** | - |
 | `body` | 提交消息正文（可选，DCO 签名会自动追加） | 否 | - |
 
@@ -139,7 +139,8 @@
 - Action 按以下优先级获取提交者身份：
   1. 若提供了 `app-slug`，通过 `GET /users/{app-slug}[bot]` 获取对应的 GitHub App Bot 用户
   2. 若未提供 `app-slug`，通过 `GET /user` 获取当前认证用户
-  3. 若以上均失败，使用回退身份：`github-actions[bot]`
+  3. 若以上均失败（`GITHUB_TOKEN` 是安装令牌，`GET /user` 必然返回 403），则通过 `GET /users/{actor}` 以触发本次运行的 actor 身份签署
+  4. 若全部查询失败，使用回退身份：`github-actions[bot]`
 
 - 构造 `Signed-off-by` 行，格式为：  
   `Signed-off-by: username <userid+username@users.noreply.github.com>`

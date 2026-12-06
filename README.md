@@ -43,8 +43,8 @@
 | `repository` | Repository in `owner/repo` format | No | `${{ github.repository }}` |
 | `branch` | Target branch name | No | `${{ github.ref_name }}` |
 | `parent-sha` | Expected parent commit SHA (tip of the branch) | No | `${{ github.sha }}` |
-| `files` | Added/modified file paths (comma or space separated) | No | - |
-| `deleted` | Deleted file paths (comma or space separated) | No | - |
+| `files` | Added/modified file paths (comma separated) | No | - |
+| `deleted` | Deleted file paths (comma separated) | No | - |
 | `headline` | Commit message headline (subject line) | **Yes** | - |
 | `body` | Commit message body (optional, DCO is appended automatically) | No | - |
 
@@ -139,7 +139,8 @@ We are evaluating built‑in batching for a future release. For now, please mana
 - The Action attempts to obtain the committer identity in the following priority order:
   1. If `app-slug` is provided, fetches the corresponding GitHub App bot user via `GET /users/{app-slug}[bot]`
   2. If `app-slug` is not provided, fetches the authenticated user via `GET /user`
-  3. If both attempts fail, uses the fallback identity: `github-actions[bot]`
+  3. If both attempts fail (a `GITHUB_TOKEN` is an installation token, so `GET /user` returns 403), signs off as the actor that triggered the run, via `GET /users/{actor}`
+  4. If every lookup fails, uses the fallback identity: `github-actions[bot]`
 
 - It constructs a `Signed-off-by` line in the format:  
   `Signed-off-by: username <userid+username@users.noreply.github.com>`
