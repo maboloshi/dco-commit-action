@@ -13,36 +13,41 @@ function parseFileList(input) {
 /**
  * Generate DCO Signed-off-by line from authenticated user
  */
-async function getDCOSignature(octokit, appSlug) {
-  let userInfo = null;
+function dcoLine(user) {
+  return `Signed-off-by: ${user.login} <${user.id}+${user.login}@users.noreply.github.com>`;
+}
 
+async function getDCOSignature(octokit, appSlug) {
   // 1. 优先使用 app-slug 获取 bot 信息
   if (appSlug) {
     try {
-      const botUsername = `${appSlug}[bot]`;
-      const { data: user } = await octokit.rest.users.getByUsername({ username: botUsername });
-      userInfo = user;
+      const { data } = await octokit.rest.users.getByUsername({ username: `${appSlug}[bot]` });
+      if (data && data.login) return dcoLine(data);
     } catch (error) {
-      core.warning(`Could not fetch bot info for "${appSlug}[bot]", falling back to default user`);
+      core.debug(`Could not resolve "${appSlug}[bot]": ${error.message}`);
     }
   }
 
   // 2. 尝试获取当前认证用户（个人 token）
-  if (!userInfo) {
-    try {
-      const { data: user } = await octokit.rest.users.getAuthenticated();
-      userInfo = user;
-    } catch (error) {
-      core.warning('Could not fetch current user info, falling back to default');
-    }
+  try {
+    const { data } = await octokit.rest.users.getAuthenticated();
+    if (data && data.login) return dcoLine(data);
+  } catch (error) {
+    // GITHUB_TOKEN 是安装令牌，GET /user 必然 403，这里不算异常情况
+    core.debug(`Could not fetch the authenticated user: ${error.message}`);
   }
 
-  // 3. 最终 fallback（确保签名总是有效）
-  if (userInfo) {
-    return `Signed-off-by: ${userInfo.login} <${userInfo.id}+${userInfo.login}@users.noreply.github.com>`;
-  } else {
-    return 'Signed-off-by: github-actions[bot] <github-actions@users.noreply.github.com>';
+  // 3. GITHUB_TOKEN 场景：以触发本次运行的 actor 身份签署
+  try {
+    const { data } = await octokit.rest.users.getByUsername({ username: github.context.actor });
+    if (data && data.login) return dcoLine(data);
+  } catch (error) {
+    core.debug(`Could not resolve actor "${github.context.actor}": ${error.message}`);
   }
+
+  // 4. 最终 fallback（确保签名总是有效）
+  core.warning('Could not determine a committer identity, using the generic github-actions signature');
+  return 'Signed-off-by: github-actions[bot] <github-actions@users.noreply.github.com>';
 }
 
 /**
